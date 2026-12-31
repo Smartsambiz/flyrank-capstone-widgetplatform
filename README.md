@@ -81,6 +81,15 @@ Every widget route requires a bearer token. Every database read and mutation inc
 
 The bundle is cached for one year. Widget configuration is cached for 60 seconds. Both public routes permit cross-origin browser access.
 
+## Public Submissions
+
+| Method | Route | Purpose |
+|---|---|---|
+| `OPTIONS` | `/api/submissions` | Answer browser CORS preflight |
+| `POST` | `/api/submissions` | Validate and store a public widget submission |
+
+A submission request contains `widgetId`, `values`, and optional `honeypot`, `website`, and `idempotencyKey` fields.
+
 Owner routes require:
 
 ```http

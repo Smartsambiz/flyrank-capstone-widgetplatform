@@ -4,6 +4,7 @@ import { registerAuthRoutes } from "./auth.js";
 import { createDatabase } from "./db.js";
 import { registerWidgetRoutes } from "./widgets.js";
 import { registerWidgetDeliveryRoutes } from "./delivery.js";
+import { registerSubmissionRoutes } from "./submissions.js";
 
 export function createApp(options = {}) {
   const app = express();
@@ -16,6 +17,7 @@ export function createApp(options = {}) {
   registerAuthRoutes(app, db);
   registerWidgetRoutes(app, db);
   registerWidgetDeliveryRoutes(app, db);
+  registerSubmissionRoutes(app, db);
 
   app.get("/api/health", (_request, response) => {
     response.status(200).json({

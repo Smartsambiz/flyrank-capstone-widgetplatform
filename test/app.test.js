@@ -55,6 +55,32 @@ beforeAll(async () => {
   await db.$executeRawUnsafe(
     'CREATE INDEX "Widget_tenantId_isActive_idx" ON "Widget"("tenantId", "isActive")',
   );
+  await db.$executeRawUnsafe(`
+    CREATE TABLE "Submission" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "tenantId" TEXT NOT NULL,
+      "widgetId" TEXT NOT NULL,
+      "values" JSONB NOT NULL,
+      "visitorIp" TEXT NOT NULL,
+      "geo" JSONB,
+      "status" TEXT NOT NULL DEFAULT 'stored',
+      "idempotencyKey" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "Submission_tenantId_fkey" FOREIGN KEY ("tenantId")
+        REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "Submission_widgetId_fkey" FOREIGN KEY ("widgetId")
+        REFERENCES "Widget" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )
+  `);
+  await db.$executeRawUnsafe(
+    'CREATE UNIQUE INDEX "Submission_widgetId_idempotencyKey_key" ON "Submission"("widgetId", "idempotencyKey")',
+  );
+  await db.$executeRawUnsafe(
+    'CREATE INDEX "Submission_tenantId_widgetId_createdAt_idx" ON "Submission"("tenantId", "widgetId", "createdAt")',
+  );
+  await db.$executeRawUnsafe(
+    'CREATE INDEX "Submission_tenantId_createdAt_idx" ON "Submission"("tenantId", "createdAt")',
+  );
 });
 
 afterAll(async () => {
@@ -344,6 +370,169 @@ describe("health endpoint", () => {
 
       expect(inactive.status).toBe(404);
       expect(unknown.status).toBe(404);
+    });
+  });
+
+  describe("public submissions", () => {
+    async function createWidgetAndOwner() {
+      const owner = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName: "Submission Tenant",
+          email: `submission-${Date.now()}-${Math.random()}@example.com`,
+          password: "password123",
+        });
+
+      const widget = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set("Authorization", `Bearer ${owner.body.accessToken}`)
+        .send({
+          type: "contact",
+          title: "Contact Us",
+          fields: [
+            { name: "name", label: "Name", type: "text", required: true },
+            { name: "email", label: "Email", type: "email", required: true },
+            { name: "message", label: "Message", type: "textarea", required: false },
+          ],
+          buttonText: "Send",
+          isActive: true,
+        });
+
+      return { owner: owner.body, widget: widget.body };
+    }
+
+    it("stores a valid cross-origin submission", async () => {
+      const { owner, widget } = await createWidgetAndOwner();
+      const response = await request(createApp({ db }))
+        .post("/api/submissions")
+        .set("Origin", "http://localhost:3001")
+        .send({
+          widgetId: widget.id,
+          values: {
+            name: "Ada",
+            email: "ADA@example.com",
+            message: "Hello",
+          },
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.status).toBe("stored");
+      expect(response.headers["access-control-allow-origin"]).toBe("*");
+
+      const stored = await db.submission.findUnique({
+        where: { id: response.body.id },
+      });
+      expect(stored.tenantId).toBe(owner.tenant.id);
+      expect(stored.widgetId).toBe(widget.id);
+    });
+
+    it("handles browser preflight requests", async () => {
+      const response = await request(createApp({ db }))
+        .options("/api/submissions")
+        .set("Origin", "http://localhost:3001")
+        .set("Access-Control-Request-Method", "POST")
+        .set("Access-Control-Request-Headers", "content-type");
+
+      expect(response.status).toBe(204);
+      expect(response.headers["access-control-allow-origin"]).toBe("*");
+      expect(response.headers["access-control-allow-methods"]).toContain("POST");
+    });
+
+    it("rejects malformed and missing fields", async () => {
+      const { widget } = await createWidgetAndOwner();
+      const app = createApp({ db });
+
+      const missing = await request(app)
+        .post("/api/submissions")
+        .send({
+          widgetId: widget.id,
+          values: { name: "Ada" },
+        });
+      const unknown = await request(app)
+        .post("/api/submissions")
+        .send({
+          widgetId: widget.id,
+          values: {
+            name: "Ada",
+            email: "ada@example.com",
+            secret: "not allowed",
+          },
+        });
+
+      expect(missing.status).toBe(400);
+      expect(missing.body.error).toBe("Validation Error");
+      expect(unknown.status).toBe(400);
+    });
+
+    it("rejects oversized payloads with 413", async () => {
+      const response = await request(createApp({ db }))
+        .post("/api/submissions")
+        .set("Content-Type", "application/json")
+        .send(JSON.stringify({
+          widgetId: "widget",
+          values: { text: "x".repeat(70000) },
+        }));
+
+      expect(response.status).toBe(413);
+      expect(response.body.error).toBe("Payload Too Large");
+    });
+
+    it("rejects a filled honeypot field", async () => {
+      const { widget } = await createWidgetAndOwner();
+      const response = await request(createApp({ db }))
+        .post("/api/submissions")
+        .send({
+          widgetId: widget.id,
+          values: {
+            name: "Bot",
+            email: "bot@example.com",
+          },
+          website: "https://spam.example",
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe("Spam Rejected");
+    });
+
+    it("stores an idempotent submission once", async () => {
+      const { widget } = await createWidgetAndOwner();
+      const app = createApp({ db });
+      const body = {
+        widgetId: widget.id,
+        idempotencyKey: "submission-key-1",
+        values: {
+          name: "Ada",
+          email: "ada@example.com",
+        },
+      };
+
+      const first = await request(app).post("/api/submissions").send(body);
+      const second = await request(app).post("/api/submissions").send(body);
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(200);
+      expect(second.body.id).toBe(first.body.id);
+      expect(second.body.duplicate).toBe(true);
+
+      const count = await db.submission.count({
+        where: {
+          widgetId: widget.id,
+          idempotencyKey: "submission-key-1",
+        },
+      });
+      expect(count).toBe(1);
+    });
+
+    it("returns 404 for an unknown or inactive widget", async () => {
+      const unknown = await request(createApp({ db }))
+        .post("/api/submissions")
+        .send({
+          widgetId: "missing-widget",
+          values: {},
+        });
+
+      expect(unknown.status).toBe(404);
+      expect(unknown.body.error).toBe("Not Found");
     });
   });
 

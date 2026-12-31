@@ -118,10 +118,46 @@ export function registerWidgetDeliveryRoutes(app, db) {
     var form = document.createElement("form");
     form.addEventListener("submit", function (event) {
       event.preventDefault();
+      var formData = new FormData(form);
+      var values = {};
+      config.fields.forEach(function (field) {
+        values[field.name] = formData.get(field.name);
+      });
+
       var status = document.createElement("p");
-      status.textContent = "Widget loaded. Submission handling is coming next.";
+      status.textContent = "Sending...";
       mount.appendChild(status);
+
+      fetch(apiOrigin + "/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          widgetId: config.id,
+          values: values,
+          website: formData.get("website") || "",
+          idempotencyKey: window.crypto && window.crypto.randomUUID
+            ? window.crypto.randomUUID()
+            : String(Date.now()) + "-" + String(Math.random())
+        })
+      }).then(function (result) {
+        if (!result.ok) throw new Error("Submission was rejected");
+        return result.json();
+      }).then(function () {
+        status.textContent = "Thank you. Your submission was received.";
+        form.reset();
+      }).catch(function (error) {
+        status.textContent = error.message;
+      });
     });
+
+    var honeypot = document.createElement("input");
+    honeypot.name = "website";
+    honeypot.type = "text";
+    honeypot.autocomplete = "off";
+    honeypot.tabIndex = -1;
+    honeypot.setAttribute("aria-hidden", "true");
+    honeypot.style.cssText = "position:absolute;left:-10000px;width:1px;height:1px;";
+    form.appendChild(honeypot);
 
     config.fields.forEach(function (field) {
       var label = document.createElement("label");

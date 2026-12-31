@@ -98,3 +98,33 @@ Verified behavior:
 - Public config returned only the public widget fields
 - The customer test page returned `200` on `http://localhost:3001`
 - The API ran on `http://localhost:3000`, providing a second origin
+
+# Public Submission Evidence
+
+## Automated Tests
+
+Command:
+
+```powershell
+npm test
+```
+
+Result:
+
+- 1 test file passed
+- 22 tests passed
+- Valid submissions store successfully
+- CORS preflight is handled
+- Malformed and unknown fields return `400`
+- Oversized payloads return `413`
+- Honeypot submissions return `400`
+- Idempotent submissions return one stored row
+- Unknown widgets return `404`
+
+## Live API
+
+Verified behavior:
+
+- A cross-origin submission with an idempotency key was stored.
+- The API returned a submission ID with `status: "stored"`.
+- The widget bundle now sends JSON submissions and a hidden honeypot field.
