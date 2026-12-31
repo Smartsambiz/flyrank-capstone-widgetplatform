@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import { registerAuthRoutes } from "./auth.js";
 import { createDatabase } from "./db.js";
+import { registerWidgetRoutes } from "./widgets.js";
 
 export function createApp(options = {}) {
   const app = express();
@@ -12,6 +13,7 @@ export function createApp(options = {}) {
   app.use(cors());
 
   registerAuthRoutes(app, db);
+  registerWidgetRoutes(app, db);
 
   app.get("/api/health", (_request, response) => {
     response.status(200).json({

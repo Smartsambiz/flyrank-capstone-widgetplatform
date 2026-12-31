@@ -35,6 +35,26 @@ beforeAll(async () => {
   await db.$executeRawUnsafe(
     'CREATE INDEX "User_tenantId_idx" ON "User"("tenantId")',
   );
+  await db.$executeRawUnsafe(`
+    CREATE TABLE "Widget" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "tenantId" TEXT NOT NULL,
+      "type" TEXT NOT NULL,
+      "title" TEXT NOT NULL,
+      "description" TEXT,
+      "fields" JSONB NOT NULL,
+      "buttonText" TEXT NOT NULL,
+      "displayOptions" JSONB NOT NULL,
+      "isActive" BOOLEAN NOT NULL DEFAULT true,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL,
+      CONSTRAINT "Widget_tenantId_fkey" FOREIGN KEY ("tenantId")
+        REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    )
+  `);
+  await db.$executeRawUnsafe(
+    'CREATE INDEX "Widget_tenantId_isActive_idx" ON "Widget"("tenantId", "isActive")',
+  );
 });
 
 afterAll(async () => {
@@ -49,6 +69,165 @@ describe("health endpoint", () => {
     expect(response.body).toEqual({
       status: "ok",
       service: "embeddable-widget-platform",
+    });
+  });
+
+  describe("widget CRUD and tenant isolation", () => {
+    async function register(email, tenantName) {
+      const response = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName,
+          email,
+          password: "password123",
+        });
+
+      expect(response.status).toBe(201);
+      return response.body;
+    }
+
+    function auth(token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+
+    const widgetInput = {
+      type: "signup",
+      title: "Newsletter",
+      description: "Join our newsletter",
+      fields: [
+        {
+          name: "email",
+          label: "Email address",
+          type: "email",
+          required: true,
+        },
+      ],
+      buttonText: "Subscribe",
+      displayOptions: {
+        position: "bottom-right",
+        delaySeconds: 5,
+      },
+      isActive: true,
+    };
+
+    it("creates, lists, reads, updates, and deletes a tenant widget", async () => {
+      const owner = await register("widgets-owner@example.com", "Widget Tenant");
+      const app = createApp({ db });
+
+      const created = await request(app)
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send(widgetInput);
+
+      expect(created.status).toBe(201);
+      expect(created.body.tenantId).toBe(owner.tenant.id);
+      expect(created.body.title).toBe("Newsletter");
+
+      const listed = await request(app)
+        .get("/api/widgets")
+        .set(auth(owner.accessToken));
+
+      expect(listed.status).toBe(200);
+      expect(listed.body.widgets).toHaveLength(1);
+
+      const read = await request(app)
+        .get(`/api/widgets/${created.body.id}`)
+        .set(auth(owner.accessToken));
+
+      expect(read.status).toBe(200);
+
+      const updated = await request(app)
+        .patch(`/api/widgets/${created.body.id}`)
+        .set(auth(owner.accessToken))
+        .send({ title: "Weekly Newsletter", isActive: false });
+
+      expect(updated.status).toBe(200);
+      expect(updated.body.title).toBe("Weekly Newsletter");
+      expect(updated.body.isActive).toBe(false);
+
+      const deleted = await request(app)
+        .delete(`/api/widgets/${created.body.id}`)
+        .set(auth(owner.accessToken));
+
+      expect(deleted.status).toBe(204);
+    });
+
+    it("hides and protects another tenant's widget", async () => {
+      const tenantA = await register("tenant-a@example.com", "Tenant A");
+      const tenantB = await register("tenant-b@example.com", "Tenant B");
+      const app = createApp({ db });
+
+      const created = await request(app)
+        .post("/api/widgets")
+        .set(auth(tenantA.accessToken))
+        .send(widgetInput);
+
+      expect(created.status).toBe(201);
+
+      const read = await request(app)
+        .get(`/api/widgets/${created.body.id}`)
+        .set(auth(tenantB.accessToken));
+      expect(read.status).toBe(404);
+
+      const update = await request(app)
+        .patch(`/api/widgets/${created.body.id}`)
+        .set(auth(tenantB.accessToken))
+        .send({ title: "Taken over" });
+      expect(update.status).toBe(404);
+
+      const remove = await request(app)
+        .delete(`/api/widgets/${created.body.id}`)
+        .set(auth(tenantB.accessToken));
+      expect(remove.status).toBe(404);
+
+      const tenantARead = await request(app)
+        .get(`/api/widgets/${created.body.id}`)
+        .set(auth(tenantA.accessToken));
+      expect(tenantARead.status).toBe(200);
+    });
+
+    it("rejects widget creation with invalid fields", async () => {
+      const owner = await register("widget-validation@example.com", "Validation Tenant");
+
+      const response = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send({
+          type: "invalid",
+          title: "",
+          fields: [],
+          buttonText: "",
+        });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe("Validation Error");
+    });
+
+    it("rejects duplicate widget field names", async () => {
+      const owner = await register("widget-fields@example.com", "Field Tenant");
+
+      const response = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send({
+          ...widgetInput,
+          fields: [
+            { name: "email", label: "Email", type: "email", required: true },
+            { name: "email", label: "Again", type: "email", required: true },
+          ],
+        });
+
+      expect(response.status).toBe(400);
+    });
+
+    it("requires authentication for widget CRUD", async () => {
+      const app = createApp({ db });
+
+      const list = await request(app).get("/api/widgets");
+      const create = await request(app).post("/api/widgets").send(widgetInput);
+
+      expect(list.status).toBe(401);
+      expect(create.status).toBe(401);
     });
   });
 

@@ -40,3 +40,31 @@ Verified behavior:
 - `/api/auth/me` returned the authenticated owner and tenant.
 - `/api/tenant/check/not-this-tenant` returned `403 Forbidden`.
 - Missing and malformed bearer tokens returned `401 Unauthorized`.
+
+# Widget CRUD Evidence
+
+## Automated Tests
+
+Command:
+
+```powershell
+npm test
+```
+
+Result:
+
+- 1 test file passed
+- 11 tests passed
+- Widget create, list, read, update, and delete covered
+- Cross-tenant read, update, and delete covered
+- Invalid widget fields and duplicate field names covered
+- Missing authentication covered
+
+## Live API
+
+Verified behavior:
+
+- Tenant A created a widget.
+- The created widget included Tenant A's tenant ID.
+- Tenant B could not read Tenant A's widget.
+- Tenant B received `404 Not Found` instead of widget details.

@@ -51,6 +51,18 @@ SQLite is used for local development, with Prisma migrations stored in `prisma/m
 | `GET` | `/api/auth/me` | Return the authenticated owner and tenant |
 | `GET` | `/api/tenant/check/:tenantId` | Reject access to another tenant |
 
+## Widget Management
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/widgets` | Create a tenant-owned widget |
+| `GET` | `/api/widgets` | List the tenant's widgets |
+| `GET` | `/api/widgets/:id` | Read one tenant-owned widget |
+| `PATCH` | `/api/widgets/:id` | Update one tenant-owned widget |
+| `DELETE` | `/api/widgets/:id` | Delete one tenant-owned widget |
+
+Every widget route requires a bearer token. Every database read and mutation includes the authenticated tenant ID.
+
 Owner routes require:
 
 ```http
