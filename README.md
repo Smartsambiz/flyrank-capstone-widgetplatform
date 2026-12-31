@@ -4,9 +4,39 @@ An embeddable widget and lead-capture platform built with Node.js and Express.
 
 ## Status
 
-Phase 1: Design — API and data contracts defined
+Phase 1: Design — API and data contracts defined  
+Phase 2 foundation: Node.js, Express, Prisma, SQLite, Vitest, and Supertest initialized
 
 ## Documentation
 
 - [DESIGN.md](DESIGN.md) — system architecture and scope
 - [API_CONTRACT.md](API_CONTRACT.md) — data model and endpoint contracts
+
+## Setup
+
+Requirements:
+
+- Node.js 24 or newer
+- npm
+
+Run locally:
+
+```powershell
+npm install
+Copy-Item .env.example .env
+npm run db:generate
+npm run db:migrate
+npm run dev
+```
+
+The API health endpoint is available at `http://localhost:3000/api/health`.
+
+Run the test suite:
+
+```powershell
+npm test
+```
+
+## Database
+
+SQLite is used for local development, with Prisma migrations stored in `prisma/migrations/`. The local database file is ignored by Git.
