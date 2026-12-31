@@ -32,6 +32,14 @@ npm run dev
 
 The API health endpoint is available at `http://localhost:3000/api/health`.
 
+Start the second-origin customer test page in another terminal:
+
+```powershell
+npm run customer
+```
+
+Open `http://localhost:3001?id=YOUR_WIDGET_ID`.
+
 Run the test suite:
 
 ```powershell
@@ -62,6 +70,16 @@ SQLite is used for local development, with Prisma migrations stored in `prisma/m
 | `DELETE` | `/api/widgets/:id` | Delete one tenant-owned widget |
 
 Every widget route requires a bearer token. Every database read and mutation includes the authenticated tenant ID.
+
+## Public Widget Delivery
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/widgets/:id/embed` | Return a tenant-owned widget embed snippet |
+| `GET` | `/api/widgets/:id/config` | Return cached public widget configuration |
+| `GET` | `/widgets/widget.v1.js` | Return the immutable versioned JavaScript bundle |
+
+The bundle is cached for one year. Widget configuration is cached for 60 seconds. Both public routes permit cross-origin browser access.
 
 Owner routes require:
 

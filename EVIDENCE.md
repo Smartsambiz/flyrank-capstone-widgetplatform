@@ -68,3 +68,33 @@ Verified behavior:
 - The created widget included Tenant A's tenant ID.
 - Tenant B could not read Tenant A's widget.
 - Tenant B received `404 Not Found` instead of widget details.
+
+# Widget Delivery Evidence
+
+## Automated Tests
+
+Command:
+
+```powershell
+npm test
+```
+
+Result:
+
+- 1 test file passed
+- 15 tests passed
+- Embed snippet generation covered
+- Public config and cache headers covered
+- Cross-origin bundle and bundle cache headers covered
+- Inactive and unknown widget config covered
+
+## Live API and Customer Page
+
+Verified behavior:
+
+- `GET /widgets/widget.v1.js` returned `200`
+- Bundle `Cache-Control` was `public, max-age=31536000, immutable`
+- Bundle `Access-Control-Allow-Origin` was `*`
+- Public config returned only the public widget fields
+- The customer test page returned `200` on `http://localhost:3001`
+- The API ran on `http://localhost:3000`, providing a second origin

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Widget Customer Test Page</title>
+  </head>
+  <body>
+    <h1>Customer Website</h1>
+    <p>This page runs on port 3001 and loads the API widget from port 3000.</p>
+    <main id="customer-content"></main>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const widgetId = params.get("id");
+
+      if (!widgetId) {
+        document.getElementById("customer-content").textContent =
+          "Add ?id=YOUR_WIDGET_ID to this page URL.";
+      } else {
+        const script = document.createElement("script");
+        script.src = `http://localhost:3000/widgets/widget.v1.js?id=${encodeURIComponent(widgetId)}`;
+        script.dataset.apiOrigin = "http://localhost:3000";
+        document.body.appendChild(script);
+      }
+    </script>
+  </body>
+</html>

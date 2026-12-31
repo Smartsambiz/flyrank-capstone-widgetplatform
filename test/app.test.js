@@ -231,6 +231,122 @@ describe("health endpoint", () => {
     });
   });
 
+  describe("public widget delivery", () => {
+    async function register(email, tenantName) {
+      const response = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName,
+          email,
+          password: "password123",
+        });
+
+      expect(response.status).toBe(201);
+      return response.body;
+    }
+
+    function auth(token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+
+    it("returns an embed snippet for a tenant-owned widget", async () => {
+      const owner = await register("delivery-owner@example.com", "Delivery Tenant");
+      const app = createApp({ db });
+
+      const created = await request(app)
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send({
+          type: "signup",
+          title: "Delivered Widget",
+          fields: [
+            { name: "email", label: "Email", type: "email", required: true },
+          ],
+          buttonText: "Subscribe",
+          isActive: true,
+        });
+
+      expect(created.status).toBe(201);
+
+      const embed = await request(app)
+        .get(`/api/widgets/${created.body.id}/embed`)
+        .set(auth(owner.accessToken));
+
+      expect(embed.status).toBe(200);
+      expect(embed.body.widgetId).toBe(created.body.id);
+      expect(embed.body.snippet).toContain("widget.v1.js");
+      expect(embed.body.snippet).toContain(created.body.id);
+    });
+
+    it("serves cached public config without tenant secrets", async () => {
+      const owner = await register("config-owner@example.com", "Config Tenant");
+      const app = createApp({ db });
+
+      const created = await request(app)
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send({
+          type: "contact",
+          title: "Public Config",
+          description: "Send us a message",
+          fields: [
+            { name: "message", label: "Message", type: "textarea", required: true },
+          ],
+          buttonText: "Send",
+          isActive: true,
+        });
+
+      const config = await request(app)
+        .get(`/api/widgets/${created.body.id}/config`);
+
+      expect(config.status).toBe(200);
+      expect(config.headers["cache-control"]).toBe("public, max-age=60");
+      expect(config.headers["access-control-allow-origin"]).toBe("*");
+      expect(config.body).not.toHaveProperty("tenantId");
+      expect(config.body).not.toHaveProperty("updatedAt");
+      expect(config.body.title).toBe("Public Config");
+    });
+
+    it("serves the immutable versioned JavaScript bundle", async () => {
+      const response = await request(createApp({ db }))
+        .get("/widgets/widget.v1.js");
+
+      expect(response.status).toBe(200);
+      expect(response.headers["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+      expect(response.headers["access-control-allow-origin"]).toBe("*");
+      expect(response.headers["content-type"]).toContain("application/javascript");
+      expect(response.text).toContain("Embeddable widget");
+    });
+
+    it("does not serve inactive or unknown widget config", async () => {
+      const owner = await register("inactive-owner@example.com", "Inactive Tenant");
+      const app = createApp({ db });
+
+      const created = await request(app)
+        .post("/api/widgets")
+        .set(auth(owner.accessToken))
+        .send({
+          type: "cta",
+          title: "Inactive Widget",
+          fields: [],
+          buttonText: "Continue",
+          isActive: false,
+        });
+
+      expect(created.status).toBe(201);
+
+      const inactive = await request(app)
+        .get(`/api/widgets/${created.body.id}/config`);
+      const unknown = await request(app)
+        .get("/api/widgets/does-not-exist/config");
+
+      expect(inactive.status).toBe(404);
+      expect(unknown.status).toBe(404);
+    });
+  });
+
   describe("authentication and tenant isolation", () => {
     it("registers an owner and returns a tenant-bound access token", async () => {
       const response = await request(createApp({ db }))
