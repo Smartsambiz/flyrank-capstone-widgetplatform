@@ -4,8 +4,9 @@ An embeddable widget and lead-capture platform built with Node.js and Express.
 
 ## Status
 
-Phase 1: Design
+Phase 1: Design — API and data contracts defined
 
 ## Documentation
 
-Detailed setup, architecture, API documentation, and limitations will be added as the project is built.
+- [DESIGN.md](DESIGN.md) — system architecture and scope
+- [API_CONTRACT.md](API_CONTRACT.md) — data model and endpoint contracts
