@@ -1,12 +1,17 @@
 import cors from "cors";
 import express from "express";
+import { registerAuthRoutes } from "./auth.js";
+import { createDatabase } from "./db.js";
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
+  const db = options.db || createDatabase();
 
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb" }));
   app.use(cors());
+
+  registerAuthRoutes(app, db);
 
   app.get("/api/health", (_request, response) => {
     response.status(200).json({
@@ -16,6 +21,8 @@ export function createApp() {
   });
 
   app.use((error, _request, response, _next) => {
+    console.error(error);
+
     if (error instanceof SyntaxError && "body" in error) {
       return response.status(400).json({
         status: 400,

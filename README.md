@@ -5,7 +5,8 @@ An embeddable widget and lead-capture platform built with Node.js and Express.
 ## Status
 
 Phase 1: Design — API and data contracts defined  
-Phase 2 foundation: Node.js, Express, Prisma, SQLite, Vitest, and Supertest initialized
+Phase 2 foundation: Node.js, Express, Prisma, SQLite, Vitest, and Supertest initialized  
+Authentication and tenant isolation implemented
 
 ## Documentation
 
@@ -40,3 +41,18 @@ npm test
 ## Database
 
 SQLite is used for local development, with Prisma migrations stored in `prisma/migrations/`. The local database file is ignored by Git.
+
+## Authentication
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/register` | Create a tenant and owner |
+| `POST` | `/api/auth/login` | Authenticate and receive a JWT |
+| `GET` | `/api/auth/me` | Return the authenticated owner and tenant |
+| `GET` | `/api/tenant/check/:tenantId` | Reject access to another tenant |
+
+Owner routes require:
+
+```http
+Authorization: Bearer <access-token>
+```
