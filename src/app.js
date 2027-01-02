@@ -10,6 +10,7 @@ export function createApp(options = {}) {
   const app = express();
   const db = options.db || createDatabase();
   app.locals.submissionLimits = options.submissionLimits;
+  app.locals.geoProviders = options.geoProviders;
 
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb" }));

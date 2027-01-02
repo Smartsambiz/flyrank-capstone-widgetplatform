@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
+import { enrichGeo } from "./geo.js";
 
 const envelopeSchema = z.object({
   widgetId: z.string().trim().min(1).max(100),
@@ -44,6 +45,7 @@ function fieldValueSchema(field) {
 
 export function registerSubmissionRoutes(app, db) {
   const limits = app.locals.submissionLimits || {};
+  const geoProviders = app.locals.geoProviders;
   const windowMs = Number(limits.windowMs || process.env.RATE_LIMIT_WINDOW_MS || 60000);
   const ipLimit = Number(limits.ipLimit || process.env.RATE_LIMIT_IP_MAX || 30);
   const widgetLimit = Number(limits.widgetLimit || process.env.RATE_LIMIT_WIDGET_MAX || 20);
@@ -157,13 +159,18 @@ export function registerSubmissionRoutes(app, db) {
         }
       }
 
+      const geo = await enrichGeo(
+        visitorIp(request),
+        geoProviders,
+      );
+
       const submission = await db.submission.create({
         data: {
           tenantId: widget.tenantId,
           widgetId: widget.id,
           values: parsedValues.data,
           visitorIp: visitorIp(request),
-          geo: null,
+          geo,
           status: "stored",
           idempotencyKey: parsedEnvelope.data.idempotencyKey || null,
         },

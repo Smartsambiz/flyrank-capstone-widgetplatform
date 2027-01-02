@@ -99,6 +99,17 @@ Public submissions are checked by two in-memory rate limiters:
 
 Both limits return `429 Too Many Requests` with a JSON error and reset after the configured window.
 
+## Geo Enrichment
+
+Each public submission has its visitor IP checked by two providers:
+
+1. `ip-api.com`
+2. `ipapi.co`
+
+If provider A fails, the API tries provider B. If both fail, the submission is still stored with `geo: null`.
+
+Geo lookups are skipped for private and loopback addresses. Provider calls use `GEO_PROVIDER_TIMEOUT_MS` and must not prevent submission storage.
+
 Owner routes require:
 
 ```http

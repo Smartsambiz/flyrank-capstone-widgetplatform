@@ -136,6 +136,20 @@ Verified behavior:
 - A request after the test window returned `201` again
 - 23 total tests passed
 
+# Geo Fallback Evidence
+
+## Automated Tests
+
+Verified behavior:
+
+- Provider A success stops the fallback chain
+- Provider A failure falls back to provider B
+- Provider B geo data is stored with the submission
+- Both provider failures still return `201`
+- The submission row is stored with `geo: null`
+- Visitor IP is stored separately
+- 27 total tests passed
+
 ## Live API
 
 Verified behavior:

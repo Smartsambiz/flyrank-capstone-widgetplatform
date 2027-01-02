@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db.js";
+import { enrichGeo } from "../src/geo.js";
 
 let db;
 
@@ -570,6 +571,138 @@ describe("health endpoint", () => {
         .send(body("burst-recovered"));
 
       expect(recovered.status).toBe(201);
+    });
+  });
+
+  describe("geo enrichment fallback", () => {
+    it("uses provider A when it succeeds", async () => {
+      let providerBCalled = false;
+      const geo = await enrichGeo("8.8.8.8", [
+        async () => ({
+          provider: "ip-api",
+          country: "United States",
+          region: "Virginia",
+          city: "Ashburn",
+        }),
+        async () => {
+          providerBCalled = true;
+          return { provider: "ipapi-co" };
+        },
+      ]);
+
+      expect(geo.country).toBe("United States");
+      expect(providerBCalled).toBe(false);
+    });
+
+    it("falls back to provider B when provider A fails", async () => {
+      const geo = await enrichGeo("8.8.4.4", [
+        async () => {
+          throw new Error("Provider A unavailable");
+        },
+        async () => ({
+          provider: "ipapi-co",
+          country: "United States",
+          region: "California",
+          city: "Mountain View",
+        }),
+      ]);
+
+      expect(geo.provider).toBe("ipapi-co");
+      expect(geo.city).toBe("Mountain View");
+    });
+
+    it("returns null when both providers fail", async () => {
+      const geo = await enrichGeo("1.1.1.1", [
+        async () => {
+          throw new Error("Provider A unavailable");
+        },
+        async () => {
+          throw new Error("Provider B unavailable");
+        },
+      ]);
+
+      expect(geo).toBeNull();
+    });
+
+    it("stores provider B enrichment and stores without geo when both fail", async () => {
+      const owner = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName: "Geo Tenant",
+          email: `geo-${Date.now()}-${Math.random()}@example.com`,
+          password: "password123",
+        });
+
+      const widget = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set("Authorization", `Bearer ${owner.body.accessToken}`)
+        .send({
+          type: "contact",
+          title: "Geo Widget",
+          fields: [
+            { name: "email", label: "Email", type: "email", required: true },
+          ],
+          buttonText: "Send",
+          isActive: true,
+        });
+
+      const fallbackApp = createApp({
+        db,
+        geoProviders: [
+          async () => {
+            throw new Error("Provider A unavailable");
+          },
+          async () => ({
+            provider: "ipapi-co",
+            country: "United States",
+            region: "California",
+            city: "Mountain View",
+          }),
+        ],
+      });
+
+      const enriched = await request(fallbackApp)
+        .post("/api/submissions")
+        .set("X-Forwarded-For", "8.8.8.8")
+        .send({
+          widgetId: widget.body.id,
+          idempotencyKey: "geo-fallback",
+          values: { email: "geo@example.com" },
+        });
+
+      expect(enriched.status).toBe(201);
+      const enrichedRow = await db.submission.findUnique({
+        where: { id: enriched.body.id },
+      });
+      expect(enrichedRow.geo.provider).toBe("ipapi-co");
+      expect(enrichedRow.visitorIp).toBe("8.8.8.8");
+
+      const noGeoApp = createApp({
+        db,
+        geoProviders: [
+          async () => {
+            throw new Error("Provider A unavailable");
+          },
+          async () => {
+            throw new Error("Provider B unavailable");
+          },
+        ],
+      });
+
+      const storedWithoutGeo = await request(noGeoApp)
+        .post("/api/submissions")
+        .set("X-Forwarded-For", "1.1.1.1")
+        .send({
+          widgetId: widget.body.id,
+          idempotencyKey: "geo-none",
+          values: { email: "nogeo@example.com" },
+        });
+
+      expect(storedWithoutGeo.status).toBe(201);
+      const noGeoRow = await db.submission.findUnique({
+        where: { id: storedWithoutGeo.body.id },
+      });
+      expect(noGeoRow.geo).toBeNull();
     });
   });
 
