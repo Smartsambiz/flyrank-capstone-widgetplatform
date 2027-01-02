@@ -162,6 +162,20 @@ Verified behavior:
 - The submission row remains stored after side-effect failure
 - 29 total tests passed
 
+# Owner Dashboard Evidence
+
+## Automated Tests
+
+Verified behavior:
+
+- Tenant submissions are listed with pagination
+- Widget and date filters are accepted
+- One tenant submission can be read
+- Another tenant receives `404` for a hidden submission
+- Another tenant's list contains only its own rows
+- Stats include totals, per-widget counts, daily counts, and country breakdown
+- 32 total tests passed
+
 ## Live API
 
 Verified behavior:

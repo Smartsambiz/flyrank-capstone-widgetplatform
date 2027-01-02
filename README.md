@@ -99,6 +99,16 @@ Public submissions are checked by two in-memory rate limiters:
 
 Both limits return `429 Too Many Requests` with a JSON error and reset after the configured window.
 
+## Owner Dashboard
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/submissions` | List tenant submissions with widget/date filters and pagination |
+| `GET` | `/api/submissions/:id` | Read one tenant submission |
+| `GET` | `/api/dashboard/stats` | Return tenant totals, per-widget counts, daily counts, and geo breakdown |
+
+Dashboard routes require a bearer token. Every submission query uses the tenant ID from the verified JWT.
+
 ## Geo Enrichment
 
 Each public submission has its visitor IP checked by two providers:

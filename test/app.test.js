@@ -789,6 +789,164 @@ describe("health endpoint", () => {
     });
   });
 
+  describe("owner dashboard", () => {
+    async function createOwnerAndWidget(email, tenantName) {
+      const owner = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName,
+          email,
+          password: "password123",
+        });
+
+      const widget = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set("Authorization", `Bearer ${owner.body.accessToken}`)
+        .send({
+          type: "contact",
+          title: "Dashboard Widget",
+          fields: [
+            { name: "email", label: "Email", type: "email", required: true },
+          ],
+          buttonText: "Send",
+          isActive: true,
+        });
+
+      return { owner: owner.body, widget: widget.body };
+    }
+
+    it("lists and reads submissions for the authenticated tenant", async () => {
+      const { owner, widget } = await createOwnerAndWidget(
+        `dashboard-${Date.now()}-${Math.random()}@example.com`,
+        "Dashboard Tenant",
+      );
+      const app = createApp({
+        db,
+        geoProviders: [
+          async () => ({
+            provider: "ip-api",
+            country: "United States",
+            region: "Virginia",
+            city: "Ashburn",
+          }),
+        ],
+      });
+
+      const first = await request(app)
+        .post("/api/submissions")
+        .set("X-Forwarded-For", "8.8.8.8")
+        .send({
+          widgetId: widget.id,
+          idempotencyKey: "dashboard-1",
+          values: { email: "one@example.com" },
+        });
+      const second = await request(app)
+        .post("/api/submissions")
+        .set("X-Forwarded-For", "8.8.4.4")
+        .send({
+          widgetId: widget.id,
+          idempotencyKey: "dashboard-2",
+          values: { email: "two@example.com" },
+        });
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+
+      const headers = { Authorization: `Bearer ${owner.accessToken}` };
+      const list = await request(app)
+        .get(`/api/submissions?widgetId=${widget.id}&page=1&limit=10`)
+        .set(headers);
+      const detail = await request(app)
+        .get(`/api/submissions/${first.body.id}`)
+        .set(headers);
+
+      expect(list.status).toBe(200);
+      expect(list.body.submissions.length).toBeGreaterThanOrEqual(2);
+      expect(list.body.pagination.total).toBeGreaterThanOrEqual(2);
+      expect(detail.status).toBe(200);
+      expect(detail.body.tenantId).toBe(owner.tenant.id);
+      expect(detail.body.widget.title).toBe("Dashboard Widget");
+    });
+
+    it("hides another tenant's submissions and dashboard stats", async () => {
+      const tenantA = await createOwnerAndWidget(
+        `dashboard-a-${Date.now()}-${Math.random()}@example.com`,
+        "Dashboard A",
+      );
+      const tenantB = await createOwnerAndWidget(
+        `dashboard-b-${Date.now()}-${Math.random()}@example.com`,
+        "Dashboard B",
+      );
+      const app = createApp({
+        db,
+        geoProviders: [async () => null],
+      });
+
+      const submission = await request(app)
+        .post("/api/submissions")
+        .send({
+          widgetId: tenantA.widget.id,
+          idempotencyKey: "dashboard-hidden",
+          values: { email: "hidden@example.com" },
+        });
+      expect(submission.status).toBe(201);
+
+      const detail = await request(app)
+        .get(`/api/submissions/${submission.body.id}`)
+        .set("Authorization", `Bearer ${tenantB.owner.accessToken}`);
+      expect(detail.status).toBe(404);
+
+      const list = await request(app)
+        .get("/api/submissions")
+        .set("Authorization", `Bearer ${tenantB.owner.accessToken}`);
+      expect(list.status).toBe(200);
+      expect(list.body.submissions.every((row) => row.tenantId === tenantB.owner.tenant.id)).toBe(true);
+
+      const stats = await request(app)
+        .get("/api/dashboard/stats")
+        .set("Authorization", `Bearer ${tenantB.owner.accessToken}`);
+      expect(stats.status).toBe(200);
+      expect(stats.body.totalSubmissions).toBe(0);
+    });
+
+    it("returns tenant-filtered dashboard aggregates", async () => {
+      const { owner, widget } = await createOwnerAndWidget(
+        `dashboard-stats-${Date.now()}-${Math.random()}@example.com`,
+        "Stats Tenant",
+      );
+      const app = createApp({
+        db,
+        geoProviders: [
+          async () => ({
+            provider: "ip-api",
+            country: "Canada",
+            region: "Ontario",
+            city: "Toronto",
+          }),
+        ],
+      });
+
+      await request(app)
+        .post("/api/submissions")
+        .set("X-Forwarded-For", "8.8.8.8")
+        .send({
+          widgetId: widget.id,
+          idempotencyKey: "stats-one",
+          values: { email: "stats@example.com" },
+        });
+
+      const stats = await request(app)
+        .get("/api/dashboard/stats")
+        .set("Authorization", `Bearer ${owner.accessToken}`);
+
+      expect(stats.status).toBe(200);
+      expect(stats.body.totalSubmissions).toBeGreaterThanOrEqual(1);
+      expect(stats.body.perWidget.some((row) => row.widgetId === widget.id)).toBe(true);
+      expect(stats.body.submissionsOverTime.length).toBeGreaterThanOrEqual(1);
+      expect(stats.body.geoBreakdown.some((row) => row.country === "Canada")).toBe(true);
+    });
+  });
+
   describe("authentication and tenant isolation", () => {
     it("registers an owner and returns a tenant-bound access token", async () => {
       const response = await request(createApp({ db }))
