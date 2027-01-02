@@ -183,3 +183,53 @@ Verified behavior:
 - A cross-origin submission with an idempotency key was stored.
 - The API returned a submission ID with `status: "stored"`.
 - The widget bundle now sends JSON submissions and a hidden honeypot field.
+
+# Final Requirements Checklist
+
+## Widget Management
+
+- Authenticated widget CRUD: `POST`, `GET`, `PATCH`, and `DELETE /api/widgets` routes.
+- Tenant isolation: automated cross-tenant read/update/delete tests.
+
+## Widget Delivery
+
+- Embed snippet: `GET /api/widgets/:id/embed`.
+- Public config cache: `public, max-age=60`.
+- Versioned bundle cache: `public, max-age=31536000, immutable`.
+- Second origin: customer page on port `3001`, API on port `3000`.
+
+## Public Submission
+
+- CORS preflight and public POST: verified in Vitest.
+- Malformed and oversized payloads: `400` and `413` coverage.
+- Cross-origin valid submissions store safely.
+- Idempotency prevents duplicate stored rows.
+
+## Abuse Protection
+
+- Per-IP and per-widget limiters.
+- Burst test proves `429` and recovery after the configured window.
+- Honeypot field blocks bot submissions.
+
+## Enrichment and Side Effects
+
+- Provider A -> Provider B -> null fallback chain.
+- Provider failure cannot prevent submission storage.
+- Side-effect retries and failure alert remain secondary to storage.
+
+## Dashboard
+
+- Paginated submission listing.
+- Submission detail lookup.
+- Total, per-widget, over-time, and geo stats.
+- Cross-tenant dashboard isolation.
+
+## Shared Requirements
+
+- Layered architecture: HTTP, auth, widget, delivery, submission, dashboard, and database modules.
+- Validation at HTTP boundaries.
+- Asynchronous side-effect queue with retries and failure alerts.
+- Prisma migrations and real persistent storage.
+- Idempotency for public submission keys.
+- Environment-only secrets.
+- AI usage and changes documented in `BUILDLOG.md`.

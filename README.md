@@ -4,14 +4,39 @@ An embeddable widget and lead-capture platform built with Node.js and Express.
 
 ## Status
 
-Phase 1: Design — API and data contracts defined  
-Phase 2 foundation: Node.js, Express, Prisma, SQLite, Vitest, and Supertest initialized  
-Authentication and tenant isolation implemented
+Core implementation complete: Phase 1 design, Phase 2 delivery foundations, and Phase 3 hardened submissions/dashboard.
 
 ## Documentation
 
 - [DESIGN.md](DESIGN.md) — system architecture and scope
 - [API_CONTRACT.md](API_CONTRACT.md) — data model and endpoint contracts
+- [EVIDENCE.md](EVIDENCE.md) — verification proofs
+- [BUILDLOG.md](BUILDLOG.md) — AI usage and manual corrections
+- [capstone.yaml](capstone.yaml) — evaluator manifest
+
+## Architecture
+
+```text
+Widget Owner
+  -> Bearer JWT
+  -> Widget and Dashboard APIs
+  -> Tenant-scoped Prisma queries
+  -> SQLite/PostgreSQL-compatible persistence
+
+Customer Website
+  -> widget.v1.js
+  -> Public widget config
+  -> Rendered form
+
+Website Visitor
+  -> OPTIONS/POST /api/submissions
+  -> Express validation
+  -> IP and widget rate limits
+  -> Honeypot spam check
+  -> Geo provider A -> provider B -> null
+  -> SQLite submission
+  -> Retried webhook/log side effect
+```
 
 ## Setup
 
@@ -27,6 +52,7 @@ npm install
 Copy-Item .env.example .env
 npm run db:generate
 npm run db:migrate
+npm run db:seed
 npm run dev
 ```
 
@@ -135,3 +161,11 @@ Owner routes require:
 ```http
 Authorization: Bearer <access-token>
 ```
+
+## Limitations
+
+- SQLite is used locally; PostgreSQL support can be added later through Prisma.
+- The core uses local in-memory rate-limit counters.
+- The side-effect queue is in-process and is not a durable distributed worker.
+- Geo providers are real APIs with deterministic injected mocks for tests.
+- The customer page and widget are local demonstrations, not production hosting or a CDN.
