@@ -90,6 +90,15 @@ The bundle is cached for one year. Widget configuration is cached for 60 seconds
 
 A submission request contains `widgetId`, `values`, and optional `honeypot`, `website`, and `idempotencyKey` fields.
 
+## Abuse Protection
+
+Public submissions are checked by two in-memory rate limiters:
+
+- Per-IP limit: `RATE_LIMIT_IP_MAX` requests during `RATE_LIMIT_WINDOW_MS`
+- Per-widget limit: `RATE_LIMIT_WIDGET_MAX` requests during `RATE_LIMIT_WINDOW_MS`
+
+Both limits return `429 Too Many Requests` with a JSON error and reset after the configured window.
+
 Owner routes require:
 
 ```http

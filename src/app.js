@@ -9,6 +9,7 @@ import { registerSubmissionRoutes } from "./submissions.js";
 export function createApp(options = {}) {
   const app = express();
   const db = options.db || createDatabase();
+  app.locals.submissionLimits = options.submissionLimits;
 
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb" }));

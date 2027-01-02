@@ -121,6 +121,21 @@ Result:
 - Idempotent submissions return one stored row
 - Unknown widgets return `404`
 
+# Abuse Protection Evidence
+
+## Automated Test
+
+The submission suite sends a three-request burst using a limit of two requests.
+
+Verified behavior:
+
+- Request 1 returned `201`
+- Request 2 returned `201`
+- Request 3 returned `429`
+- The response used `Too Many Requests`
+- A request after the test window returned `201` again
+- 23 total tests passed
+
 ## Live API
 
 Verified behavior:

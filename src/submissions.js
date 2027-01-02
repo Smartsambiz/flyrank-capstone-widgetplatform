@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 const envelopeSchema = z.object({
   widgetId: z.string().trim().min(1).max(100),
@@ -42,7 +43,40 @@ function fieldValueSchema(field) {
 }
 
 export function registerSubmissionRoutes(app, db) {
-  app.post("/api/submissions", async (request, response, next) => {
+  const limits = app.locals.submissionLimits || {};
+  const windowMs = Number(limits.windowMs || process.env.RATE_LIMIT_WINDOW_MS || 60000);
+  const ipLimit = Number(limits.ipLimit || process.env.RATE_LIMIT_IP_MAX || 30);
+  const widgetLimit = Number(limits.widgetLimit || process.env.RATE_LIMIT_WIDGET_MAX || 20);
+
+  const ipLimiter = rateLimit({
+    windowMs,
+    limit: ipLimit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (request) => ipKeyGenerator(request.ip),
+    handler: (_request, response) => jsonError(
+      response,
+      429,
+      "Too Many Requests",
+      "Submission limit exceeded. Please try again later.",
+    ),
+  });
+
+  const widgetLimiter = rateLimit({
+    windowMs,
+    limit: widgetLimit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (request) => `widget:${request.body?.widgetId || "unknown"}`,
+    handler: (_request, response) => jsonError(
+      response,
+      429,
+      "Too Many Requests",
+      "This widget is receiving too many submissions.",
+    ),
+  });
+
+  app.post("/api/submissions", ipLimiter, widgetLimiter, async (request, response, next) => {
     const parsedEnvelope = envelopeSchema.safeParse(request.body);
     if (!parsedEnvelope.success) {
       return jsonError(

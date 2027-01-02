@@ -534,6 +534,43 @@ describe("health endpoint", () => {
       expect(unknown.status).toBe(404);
       expect(unknown.body.error).toBe("Not Found");
     });
+
+    it("returns 429 during a burst and allows traffic after the window", async () => {
+      const { widget } = await createWidgetAndOwner();
+      const app = createApp({
+        db,
+        submissionLimits: {
+          windowMs: 100,
+          ipLimit: 2,
+          widgetLimit: 2,
+        },
+      });
+      const body = (key) => ({
+        widgetId: widget.id,
+        idempotencyKey: key,
+        values: {
+          name: "Ada",
+          email: "ada@example.com",
+        },
+      });
+
+      const first = await request(app).post("/api/submissions").send(body("burst-1"));
+      const second = await request(app).post("/api/submissions").send(body("burst-2"));
+      const burst = await request(app).post("/api/submissions").send(body("burst-3"));
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      expect(burst.status).toBe(429);
+      expect(burst.body.error).toBe("Too Many Requests");
+
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      const recovered = await request(app)
+        .post("/api/submissions")
+        .send(body("burst-recovered"));
+
+      expect(recovered.status).toBe(201);
+    });
   });
 
   describe("authentication and tenant isolation", () => {
