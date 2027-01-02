@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db.js";
 import { enrichGeo } from "../src/geo.js";
+import { SideEffectQueue } from "../src/side-effects.js";
 
 let db;
 
@@ -703,6 +704,88 @@ describe("health endpoint", () => {
         where: { id: storedWithoutGeo.body.id },
       });
       expect(noGeoRow.geo).toBeNull();
+    });
+  });
+
+  describe("safe side effects", () => {
+    it("retries a failing side effect and sends a failure alert", async () => {
+      let sendAttempts = 0;
+      let alerted = false;
+      const queue = new SideEffectQueue({
+        retries: 3,
+        retryDelayMs: 5,
+        send: async () => {
+          sendAttempts += 1;
+          throw new Error("Webhook unavailable");
+        },
+        alert: () => {
+          alerted = true;
+        },
+      });
+
+      queue.enqueue({ type: "submission.confirmation", id: "submission-1" });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(sendAttempts).toBe(3);
+      expect(alerted).toBe(true);
+    });
+
+    it("does not change a successful stored submission when the side effect fails", async () => {
+      const owner = await request(createApp({ db }))
+        .post("/api/auth/register")
+        .send({
+          tenantName: "Side Effect Tenant",
+          email: `side-effect-${Date.now()}-${Math.random()}@example.com`,
+          password: "password123",
+        });
+
+      const widget = await request(createApp({ db }))
+        .post("/api/widgets")
+        .set("Authorization", `Bearer ${owner.body.accessToken}`)
+        .send({
+          type: "contact",
+          title: "Safe Side Effect Widget",
+          fields: [
+            { name: "email", label: "Email", type: "email", required: true },
+          ],
+          buttonText: "Send",
+          isActive: true,
+        });
+
+      const failingQueue = new SideEffectQueue({
+        retries: 1,
+        send: async () => {
+          throw new Error("Email provider unavailable");
+        },
+        alert: () => {},
+      });
+
+      const app = createApp({
+        db,
+        geoProviders: [
+          async () => null,
+          async () => null,
+        ],
+        sideEffectQueue: failingQueue,
+      });
+
+      const response = await request(app)
+        .post("/api/submissions")
+        .send({
+          widgetId: widget.body.id,
+          idempotencyKey: "safe-side-effect",
+          values: { email: "safe@example.com" },
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.status).toBe("stored");
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const stored = await db.submission.findUnique({
+        where: { id: response.body.id },
+      });
+      expect(stored).not.toBeNull();
     });
   });
 

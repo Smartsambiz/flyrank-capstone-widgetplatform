@@ -150,6 +150,18 @@ Verified behavior:
 - Visitor IP is stored separately
 - 27 total tests passed
 
+# Safe Side-Effect Evidence
+
+## Automated Tests
+
+Verified behavior:
+
+- A failing side effect retries three times
+- Exhausted retries trigger a failure alert
+- A submission still returns `201`
+- The submission row remains stored after side-effect failure
+- 29 total tests passed
+
 ## Live API
 
 Verified behavior:

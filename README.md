@@ -110,6 +110,16 @@ If provider A fails, the API tries provider B. If both fail, the submission is s
 
 Geo lookups are skipped for private and loopback addresses. Provider calls use `GEO_PROVIDER_TIMEOUT_MS` and must not prevent submission storage.
 
+## Safe Side Effects
+
+After a submission is stored, the API schedules a secondary notification job:
+
+- Webhook delivery is attempted after storage
+- A missing webhook URL logs the notification locally
+- Failed delivery retries with a bounded delay
+- Exhausted retries trigger a logged failure alert
+- Side-effect failure never changes or removes the stored submission
+
 Owner routes require:
 
 ```http

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { enrichGeo } from "./geo.js";
+import { SideEffectQueue } from "./side-effects.js";
 
 const envelopeSchema = z.object({
   widgetId: z.string().trim().min(1).max(100),
@@ -46,6 +47,7 @@ function fieldValueSchema(field) {
 export function registerSubmissionRoutes(app, db) {
   const limits = app.locals.submissionLimits || {};
   const geoProviders = app.locals.geoProviders;
+  const sideEffectQueue = app.locals.sideEffectQueue || new SideEffectQueue();
   const windowMs = Number(limits.windowMs || process.env.RATE_LIMIT_WINDOW_MS || 60000);
   const ipLimit = Number(limits.ipLimit || process.env.RATE_LIMIT_IP_MAX || 30);
   const widgetLimit = Number(limits.widgetLimit || process.env.RATE_LIMIT_WIDGET_MAX || 20);
@@ -174,6 +176,16 @@ export function registerSubmissionRoutes(app, db) {
           status: "stored",
           idempotencyKey: parsedEnvelope.data.idempotencyKey || null,
         },
+      });
+
+      sideEffectQueue.enqueue({
+        type: "submission.confirmation",
+        id: submission.id,
+        tenantId: submission.tenantId,
+        widgetId: submission.widgetId,
+        values: submission.values,
+        geo: submission.geo,
+        createdAt: submission.createdAt,
       });
 
       return response.status(201).json({
